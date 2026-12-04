@@ -1,5 +1,5 @@
 // 水面バトル：オフラインでも遊べるようにゲーム本体と three.js・フォントをキャッシュする
-const CACHE='suimen-battle-v1';
+const CACHE='suimen-battle-v2';
 const CORE=['./','./index.html','./manifest.webmanifest','./icons/icon.svg','./icons/icon-192.png','./icons/icon-512.png','./icons/apple-touch-icon.png'];
 // 3D ライブラリは回線しだいで遅いので、インストールを待たせず後から保存する
 const LIB='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';

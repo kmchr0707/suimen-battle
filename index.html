@@ -152,6 +152,12 @@ kbd{display:inline-block;min-width:18px;padding:0 5px;margin-right:2px;border-ra
 .tguide em{font-style:normal;font-size:13px}
 .tguide.slow{border-color:var(--signal)}.tguide.slow em{color:var(--signal)}
 .tguide.go{border-color:var(--ok);background:rgba(18,60,40,.88)}.tguide.go em{color:var(--ok)}
+.tguide.bad{border-color:var(--bad)}.tguide.bad em{color:var(--bad)}
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
+select.tin{font-size:14px;padding:9px 10px}
+.lever.grip .knob{transition:bottom .12s ease-out}
+.lever.grip.on{border-color:var(--signal)}
+@media (prefers-reduced-motion:reduce){.lever.grip .knob{transition:none}}
 @media (max-width:600px){.tguide{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 150px)}}
 
 .ov{position:absolute;inset:0;display:grid;place-items:center;background:rgba(4,12,20,.72);backdrop-filter:blur(3px);overflow:auto;
@@ -272,7 +278,6 @@ button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
       <div class="lever" id="lever" role="slider" tabindex="0" aria-label="スロットル" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div class="fill" id="lvFill"></div>
         <span class="tick" style="bottom:calc(6px + (100% - 12px)*1)"></span><span class="tl" style="bottom:calc(6px + (100% - 12px)*1)">全開</span>
-        <span class="tick trn" style="bottom:calc(6px + (100% - 12px)*.7)"></span><span class="tl trn" style="bottom:calc(6px + (100% - 12px)*.7)">旋回</span>
         <span class="tick" style="bottom:6px"></span><span class="tl" style="bottom:6px">0</span>
         <div class="knob" id="lvKnob">0</div>
       </div>
@@ -324,6 +329,14 @@ button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
             <div class="cnote" id="assistNote"></div>
           </div>
           <div>
+            <span class="lab">スロットル操作</span>
+            <div class="seg" id="thrSeg" style="grid-template-columns:1fr 1fr">
+              <button class="sg" data-tm="fix" aria-pressed="true">固定レバー</button>
+              <button class="sg" data-tm="grip" aria-pressed="false">握りレバー</button>
+            </div>
+            <div class="cnote" id="thrNote"></div>
+          </div>
+          <div>
             <span class="lab">視点の揺れ</span>
             <div class="seg" id="shkSeg">
               <button class="sg" data-shk="off" aria-pressed="false">なし</button>
@@ -351,6 +364,7 @@ button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
               <button class="sg" data-vo="1" aria-pressed="true">オン</button>
               <button class="sg" data-vo="0" aria-pressed="false">オフ</button>
             </div>
+            <div class="vrow" id="voiceRow"><select id="voiceSel" class="tin" aria-label="実況の声"></select><button class="sg" id="voiceTest" style="padding:9px 14px">試聴</button></div>
           </div>
         </div>
       </details>
@@ -724,7 +738,7 @@ function syncMenu(){
 $('courses').onclick=e=>{const b=e.target.closest('[data-c]');if(b){pCourse=+b.dataset.c;syncMenu()}};
 $('levels').onclick=e=>{const b=e.target.closest('[data-lv]');if(b){level=b.dataset.lv;syncMenu()}};
 $('startBtn').onclick=()=>startFromMenu();$('againBtn').onclick=()=>{if(NET.r)backToLobby();else startGame()};
-function goMenu(){if(NET.r)netLeave();NET.on=false;$('lobby').hidden=true;paused=false;$('pauseOv').hidden=true;$('tut').hidden=true;try{speechSynthesis.cancel()}catch(_){}$('stHelp').hidden=true;SND.quiet();SND.pause(false);$('hud').hidden=true;$('ctrl').hidden=true;$('result').hidden=true;$('menu').hidden=false;$('vig').style.opacity=0;showToast('',0);state='menu';R=null;releaseKeys();syncMenu()}
+function goMenu(){if(NET.r)netLeave();NET.on=false;$('lobby').hidden=true;paused=false;$('pauseOv').hidden=true;$('tut').hidden=true;voStop();$('stHelp').hidden=true;SND.quiet();SND.pause(false);$('hud').hidden=true;$('ctrl').hidden=true;$('result').hidden=true;$('menu').hidden=false;$('vig').style.opacity=0;showToast('',0);state='menu';R=null;releaseKeys();syncMenu()}
 $('menuBtn').onclick=goMenu;
 function fmtT(t){const m=Math.floor(t/60),s=t-m*60;return `${m}'${s.toFixed(1).padStart(4,'0').replace('.','"')}`}
 
@@ -756,14 +770,28 @@ const lever=$('lever');
 function setLv(v){input.lv=Math.round(clamp(v,0,1)*100)/100;const p=input.lv;
   $('lvKnob').style.bottom=`calc(6px + (100% - 12px)*${p})`;$('lvFill').style.height=`calc((100% - 12px)*${p})`;
   $('lvKnob').textContent=Math.round(p*100);lever.setAttribute('aria-valuenow',Math.round(p*100))}
-// 「旋回」(70%) の目盛り付近は吸い付く：指でも狙った開度に合わせやすい
-function lvFromEvent(e){const r=lever.getBoundingClientRect();let v=1-(e.clientY-r.top-6)/(r.height-12);if(Math.abs(v-.7)<.035)v=.7;if(v>.97)v=1;if(v<.03)v=0;setLv(v)}
+function lvFromEvent(e){const r=lever.getBoundingClientRect();let v=1-(e.clientY-r.top-6)/(r.height-12);if(v>.97)v=1;if(v<.03)v=0;setLv(v)}
+/* スロットル操作の2方式
+   固定レバー：離しても開度を保つ（標準）
+   握りレバー：実際の競艇と同じく、握っている間だけ進む。触れた瞬間に全開、下へずらすと緩む。離すと0へ戻る */
+let thrMode=rec.thrMode==='grip'?'grip':'fix',gripTouch=false,gripY0=0,gripLv=1;
+function syncThrMode(){document.querySelectorAll('[data-tm]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tm===thrMode));
+  $('thrNote').textContent=thrMode==='grip'?'握っている間だけ進み、離すと戻る（実際の競艇と同じ）':'離しても開度を保つ';
+  lever.classList.toggle('grip',thrMode==='grip');$('bCut').hidden=thrMode==='grip'}
+$('thrSeg').onclick=e=>{const b=e.target.closest('[data-tm]');if(!b)return;thrMode=b.dataset.tm;rec.thrMode=thrMode;saveRec();syncThrMode()};
+// 今かかっているスロットル（両方式共通）
+function effThr(){return thrMode==='grip'?(gripTouch?input.lv:keyHeld.up?gripLv:0):(input.cut?0:input.lv)}
 let lvDrag=false,lvOff=0;
-lever.addEventListener('pointerdown',e=>{e.preventDefault();lvDrag=true;try{lever.setPointerCapture(e.pointerId)}catch(_){}
+lever.addEventListener('pointerdown',e=>{e.preventDefault();try{lever.setPointerCapture(e.pointerId)}catch(_){}
+  if(thrMode==='grip'){gripTouch=true;gripY0=e.clientY;lever.classList.add('on');setLv(1);return}
+  lvDrag=true;
   const r=lever.getBoundingClientRect();const kY=r.bottom-6-(r.height-12)*input.lv;lvOff=Math.abs(e.clientY-kY)<24?e.clientY-kY:0;
   if(!lvOff)lvFromEvent(e)});
-lever.addEventListener('pointermove',e=>{if(lvDrag)lvFromEvent({clientY:e.clientY-lvOff})});
-const lvEnd=()=>{lvDrag=false};lever.addEventListener('pointerup',lvEnd);lever.addEventListener('pointercancel',lvEnd);
+lever.addEventListener('pointermove',e=>{if(gripTouch){const r=lever.getBoundingClientRect();setLv(1-Math.max(0,e.clientY-gripY0)/(r.height-12));return}
+  if(lvDrag)lvFromEvent({clientY:e.clientY-lvOff})});
+const lvEnd=()=>{lvDrag=false;if(gripTouch){gripTouch=false;lever.classList.remove('on');setLv(0)}};
+lever.addEventListener('pointerup',lvEnd);lever.addEventListener('pointercancel',lvEnd);lever.addEventListener('lostpointercapture',lvEnd);
+syncThrMode();
 lever.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();setLv(input.lv+(e.key==='ArrowUp'?.1:-.1))}});
 /* ===== キーボード ===== */
 const keyHeld={up:false,down:false,fine:false};let useReq=false;let paused=false;
@@ -771,9 +799,9 @@ const KEYMAP={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',Space:'cut'};
 const LVKEY={ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down'};
 const LVSET={Digit0:0,Digit1:.2,Digit2:.45,Digit3:.7,Digit4:.85,Digit5:1,Numpad0:0,Numpad1:.2,Numpad2:.45,Numpad3:.7,Numpad4:.85,Numpad5:1};
 const LEVELS=['easy','normal','hard'];
-function releaseKeys(){input.l=input.r=input.cut=false;keyHeld.up=keyHeld.down=keyHeld.fine=false}
+function releaseKeys(){input.l=input.r=input.cut=false;keyHeld.up=keyHeld.down=keyHeld.fine=false;if(typeof gripTouch!=='undefined'&&gripTouch){gripTouch=false;lever.classList.remove('on')}}
 function togglePause(){if(state!=='race'&&state!=='after')return;paused=!paused;releaseKeys();if(!NET.on)SND.pause(paused);
-  $('restartBtn').hidden=$('pzTutBtn').hidden=NET.on;$('homeBtn').textContent=NET.on?'ルームを出てホームへ':'ホームに戻る';$('pauseOv').querySelector('h2').textContent=NET.on?'メニュー（レースは続いています）':'一時停止';try{speechSynthesis.cancel()}catch(_){}
+  $('restartBtn').hidden=$('pzTutBtn').hidden=NET.on;$('homeBtn').textContent=NET.on?'ルームを出てホームへ':'ホームに戻る';$('pauseOv').querySelector('h2').textContent=NET.on?'メニュー（レースは続いています）':'一時停止';voStop();
   $('pauseOv').hidden=!paused;$('ctrl').hidden=paused;if(paused)$('resumeBtn').focus();else last=performance.now()}
 $('itemBtn').addEventListener('pointerdown',e=>{e.preventDefault();useReq=true});
 $('pauseBtn').onclick=e=>{e.currentTarget.blur();togglePause()};
@@ -807,7 +835,7 @@ window.addEventListener('keydown',e=>{
   const k=KEYMAP[c],u=LVKEY[c];
   if(k){input[k]=true;e.preventDefault()}
   else if(u){keyHeld[u]=true;e.preventDefault()}
-  else if(c in LVSET){setLv(LVSET[c]);e.preventDefault()}
+  else if(c in LVSET){if(thrMode==='grip')gripLv=LVSET[c]||1;else setLv(LVSET[c]);e.preventDefault()}
   else if(c==='KeyT'&&!e.repeat){setAssist(!assist);showToast(assist?'ASSIST ON':'ASSIST OFF',1)}
   else if((c==='KeyE'||c==='KeyF')&&!e.repeat)useReq=true;
   else if(c==='KeyC'&&!e.repeat)toggleCam();
@@ -826,22 +854,22 @@ const TUT=[
  {h:'スタート',d:'大時計の針が <b>0</b> を指した直後（1秒以内）にラインを通過。早すぎると<b style="color:var(--bad)">フライング失格</b>。',
   f:SV(`<circle cx="62" cy="55" r="40" fill="#f6f2e8"/><path d="M62 55 L62 19 A36 36 0 0 1 80 23.8 Z" fill="#e3262e"/><line x1="62" y1="55" x2="54" y2="23" stroke="#111" stroke-width="5" stroke-linecap="round"/><circle cx="62" cy="55" r="5" fill="#111"/><rect x="122" y="46" width="104" height="14" rx="4" fill="rgba(255,255,255,.14)"/><rect x="122" y="46" width="35" height="14" fill="rgba(255,92,102,.8)"/><rect x="157" y="46" width="14" height="14" fill="#3ccf86"/><rect x="171" y="46" width="21" height="14" fill="rgba(244,197,66,.7)"/><rect x="162" y="40" width="4" height="26" rx="2" fill="#eaf2f8"/><text x="174" y="84" fill="#8fa8bf" font-size="11" text-anchor="middle">予測ST</text>`),
   k:'発進前は左下に<b>予測ST</b>が出る。白い印が<b style="color:var(--ok)">緑</b>に入るようにスロットルで調整'},
- {h:'スロットル',d:'上げると加速。手を離しても開度はそのまま保たれる。',
-  f:SV(`<rect x="100" y="8" width="40" height="94" rx="9" fill="rgba(6,18,29,.7)" stroke="rgba(255,255,255,.35)" stroke-width="2"/><rect x="104" y="38" width="32" height="60" rx="6" fill="rgba(255,122,46,.65)"/><rect x="94" y="30" width="52" height="16" rx="5" fill="#eaf2f8"/><text x="120" y="42" font-size="12" text-anchor="middle" fill="#06121d" font-weight="700">70</text><text x="88" y="42" font-size="10" text-anchor="end" fill="#f4c542">旋回</text><path d="M168 34 l10 -12 l10 12 M168 76 l10 12 l10 -12" fill="none" stroke="#f4c542" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`),
-  pc:'<kbd>↑</kbd><kbd>↓</kbd> 上げ下げ　<kbd>1</kbd>〜<kbd>5</kbd> 開度セット（<kbd>3</kbd>＝旋回70%）<br><kbd>Space</kbd> 押している間だけ握り戻し（0%）',
-  sp:'右の<b>レバー</b>を上下にドラッグ。「旋回」の目盛りで吸い付く<br><b>握り戻し</b>ボタンは押している間だけ0%'},
+ {h:'スロットル',d:()=>thrMode==='grip'?'実際の競艇と同じく、レバーは<b>握っている間だけ</b>進む。':'上げると加速。手を離しても開度はそのまま保たれる。<br><small style="color:var(--muted)">詳細設定で、実際の競艇と同じ「握りレバー」にも変えられる</small>',
+  f:SV(`<rect x="100" y="8" width="40" height="94" rx="9" fill="rgba(6,18,29,.7)" stroke="rgba(255,255,255,.35)" stroke-width="2"/><rect x="104" y="20" width="32" height="78" rx="6" fill="rgba(255,122,46,.7)"/><rect x="94" y="12" width="52" height="16" rx="5" fill="#eaf2f8"/><text x="120" y="24" font-size="12" text-anchor="middle" fill="#06121d" font-weight="700">100</text><path d="M168 34 l10 -12 l10 12 M168 76 l10 12 l10 -12" fill="none" stroke="#f4c542" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`),
+  pc:()=>thrMode==='grip'?'<b>握りレバー</b>：<kbd>↑</kbd> を押している間だけ進む（離すと0%）<br><kbd>1</kbd>〜<kbd>5</kbd> で握る強さ（<kbd>5</kbd>＝全開）':'<kbd>↑</kbd><kbd>↓</kbd> 上げ下げ　<kbd>1</kbd>〜<kbd>5</kbd> 開度セット（<kbd>5</kbd>＝全開）<br><kbd>Space</kbd> 押している間だけ握り戻し（0%）',
+  sp:()=>thrMode==='grip'?'<b>握りレバー</b>：右のレバーに<b>触れている間だけ全開</b><br>指を下へずらすと緩み、離すと0%':'右の<b>レバー</b>を上下にドラッグ<br><b>握り戻し</b>ボタンは押している間だけ0%'},
  {h:'ハンドル',d:'速いほどハンドルは重く、艇の向きも遅れて変わる。ターンは<b>早めに</b>切り始める。',
   f:SV(`<rect x="20" y="30" width="200" height="50" rx="25" fill="rgba(6,18,29,.7)" stroke="#f4c542" stroke-width="2"/><line x1="120" y1="38" x2="120" y2="72" stroke="rgba(255,255,255,.35)" stroke-width="2"/><rect x="80" y="52" width="40" height="6" rx="3" fill="#f4c542" opacity=".8"/><circle cx="80" cy="55" r="18" fill="#eaf2f8"/><path d="M50 55 h-20 m7 -7 l-7 7 l7 7 M160 55 h30 m-7 -7 l7 7 l-7 7" stroke="#8fa8bf" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`),
   pc:'<kbd>←</kbd><kbd>→</kbd> 押す長さで舵が深くなる　<kbd>Shift</kbd> 併用で微調整<br>黄色い線が実際に入っている舵の量',
   sp:'左下のバーに<b>指を置いて左右にスライド</b>。動かした量が舵の量<br>黄色い線が実際に入っている舵の量'},
- {h:'ターンのコツ',d:'マーク手前でレバーを<b style="color:var(--signal)">旋回（70%）</b>まで落とすと、艇首が水をつかんで鋭く回れる。滑り角は<b>20°前後</b>が最速。',
-  f:SV(`<path d="M16 88 H158 A33 33 0 0 0 158 22 H70" fill="none" stroke="#3ccf86" stroke-width="3" stroke-linecap="round"/><circle cx="160" cy="55" r="8" fill="#ff7a2e"/><circle cx="82" cy="88" r="5" fill="#f4c542"/><text x="82" y="76" fill="#f4c542" font-size="12" text-anchor="middle" font-weight="700">レバー旋回</text><circle cx="132" cy="88" r="5" fill="#3ccf86"/><text x="132" y="104" fill="#3ccf86" font-size="12" text-anchor="middle" font-weight="700">切り始め</text><text x="198" y="60" fill="#eaf2f8" font-size="12" font-weight="700">1M</text>`),
-  k:'画面のガイドが <b style="color:var(--signal)">レバー旋回</b> → <b style="color:var(--ok)">切り始め</b> と合図する<br>うまく回ると <b style="color:var(--signal)">NICE TURN</b> で立ち上がりが加速'},
+ {h:'全速ターン',d:'レバーは<b>握ったまま</b>マーク手前で舵を入れる。舵は端まで切らず、滑り角<b>20°前後</b>を保つのが最速。入れすぎると外へ流れる。',
+  f:SV(`<path d="M16 88 H158 A33 33 0 0 0 158 22 H70" fill="none" stroke="#3ccf86" stroke-width="3" stroke-linecap="round"/><circle cx="160" cy="55" r="8" fill="#ff7a2e"/><circle cx="82" cy="88" r="5" fill="#f4c542"/><text x="82" y="76" fill="#f4c542" font-size="12" text-anchor="middle" font-weight="700">握ったまま</text><circle cx="132" cy="88" r="5" fill="#3ccf86"/><text x="132" y="104" fill="#3ccf86" font-size="12" text-anchor="middle" font-weight="700">切り始め</text><text x="198" y="60" fill="#eaf2f8" font-size="12" font-weight="700">1M</text>`),
+  k:'画面のガイドが <b style="color:var(--signal)">ターン準備</b> → <b style="color:var(--ok)">切り始め</b> と合図<br>内に詰まったら<b>一瞬レバーを落として</b>小回り（差し）<br>うまく回ると <b style="color:var(--signal)">NICE TURN</b> で立ち上がりが加速'},
  {h:'転覆に注意',d:'傾きすぎるとグラつき、耐えきれないと<b style="color:var(--bad)">転覆で失格</b>。他艇の引き波を斜めに越えると艇が跳ねる。',
   f:SV(`<rect x="3" y="3" width="234" height="104" rx="10" fill="none" stroke="rgba(255,60,70,.75)" stroke-width="5"/><g transform="rotate(-22 120 62)"><path d="M78 62 Q120 80 162 62 L158 52 H82 Z" fill="#e8edf2"/><rect x="104" y="36" width="16" height="16" rx="3" fill="#e3262e"/></g><path d="M30 82 q15 -8 30 0 t30 0 t30 0 t30 0 t30 0 t30 0" fill="none" stroke="#1f5fd6" stroke-width="3"/>`),
   k:'画面のふちが<b style="color:var(--bad)">赤く点滅</b>したらすぐ舵を戻す<br>ハンドルの<b style="color:var(--bad)">赤い斜線</b>が転覆ライン（アシストONなら手前で止まる）'},
- {h:'アイテム',d:'水面の <b style="color:var(--signal)">？</b> ブイを通るとアイテムを1個拾える。順位が低いほど強いものが出やすい。',
-  f:SV(`<rect x="44" y="27" width="56" height="56" rx="6" fill="#f4c542" stroke="#fff" stroke-width="4"/><text x="72" y="69" font-size="40" text-anchor="middle" fill="#14243a" font-weight="900">?</text><path d="M114 55 h24 m-8 -8 l8 8 l-8 8" stroke="#8fa8bf" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="182" cy="55" r="32" fill="#f4c542" stroke="#ffe58a" stroke-width="3"/><text x="182" y="60" font-size="14" text-anchor="middle" fill="#111" font-weight="700">ターボ</text>`),
+ {h:'アイテム',d:'水面に浮かぶ <b style="color:var(--signal)">プロペラブイ</b> を通るとアイテムを1個拾える。順位が低いほど強いものが出やすい。',
+  f:SV(`<ellipse cx="72" cy="80" rx="38" ry="11" fill="none" stroke="#ff6a10" stroke-width="9" stroke-dasharray="20 10"/><g transform="translate(72 44)" fill="#f4c542"><circle r="7"/><path d="M0 -4 C10 -30 26 -26 22 -12 C18 -4 8 -2 0 -4Z"/><path d="M0 -4 C10 -30 26 -26 22 -12 C18 -4 8 -2 0 -4Z" transform="rotate(120)"/><path d="M0 -4 C10 -30 26 -26 22 -12 C18 -4 8 -2 0 -4Z" transform="rotate(240)"/></g><path d="M114 55 h24 m-8 -8 l8 8 l-8 8" stroke="#8fa8bf" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="182" cy="55" r="32" fill="#f4c542" stroke="#ffe58a" stroke-width="3"/><text x="182" y="60" font-size="14" text-anchor="middle" fill="#111" font-weight="700">ターボ</text>`),
   pc:'<kbd>E</kbd> で使う<br>ターボ・追い風＝加速　グリップ＝鋭く回る<br>波よけ＝傾かない　大波トラップ＝後ろの艇を跳ねさせる',
   sp:'右下の<b style="color:var(--signal)">黄色いボタン</b>をタップで使う<br>ターボ・追い風＝加速　グリップ＝鋭く回る<br>波よけ＝傾かない　大波トラップ＝後ろの艇を跳ねさせる'},
 ];
@@ -849,7 +877,8 @@ let tutI=0,tutCb=null,tutFrom='menu';
 function showTut(cb){tutCb=cb||null;tutFrom=state;tutI=0;state='tut';releaseKeys();$('menu').hidden=true;$('pauseOv').hidden=true;$('tut').hidden=false;
   $('tDots').innerHTML=TUT.map(()=>'<i></i>').join('');drawTut()}
 function drawTut(){const s=TUT[tutI],lastS=tutI===TUT.length-1;
-  $('tFig').innerHTML=s.f;$('tTitle').textContent=s.h;$('tDesc').innerHTML=s.d;$('tKey').innerHTML=s.k||(PCDEV?s.pc:s.sp)||'';
+  const v=x=>typeof x==='function'?x():x;
+  $('tFig').innerHTML=s.f;$('tTitle').textContent=s.h;$('tDesc').innerHTML=v(s.d);$('tKey').innerHTML=v(s.k)||v(PCDEV?s.pc:s.sp)||'';
   $('tStep').textContent=`${tutI+1} / ${TUT.length}`;
   [...$('tDots').children].forEach((e,i)=>e.className=i===tutI?'on':i<tutI?'done':'');
   $('tPrev').style.visibility=tutI?'visible':'hidden';
@@ -873,12 +902,14 @@ function updateTurnGuide(me){
     const L=C.L,s=(((me.prog+C.START)%L)+L)%L,a1=C.S,a2=2*C.S+Math.PI*C.Rc;
     if(!isArc(s)){const d1=(a1-s+L)%L,d2=(a2-s+L)%L,d=Math.min(d1,d2);
       if(d<95){show=true;const u=Math.max(0,me.u);
-        // CPUと同じ目安：速度に応じて減速点・切り始め点が手前に来る
+        // 速度が乗っているほど切り始めは手前。全速ターンが最速なので、緩めていれば「握って」と促す
         const ph=d<5+u*.55?'go':d<16+u*1.2?'slow':'';
-        const slowTxt=me.thr>.8&&!input.cut?'レバー旋回':'そのまま';
-        const h=ph==='go'?'切り始め':ph==='slow'?slowTxt:'';
+        const h=ph==='go'?'切り始め':ph==='slow'?(me.thr<.9?'握って':'ターン準備'):'';
         $('tgM').textContent=d1<d2?'1マーク':'2マーク';$('tgD').textContent=Math.ceil(d)+'m';
-        if($('tgH').textContent!==h)$('tgH').textContent=h;const cls='tguide '+ph;if(g.className!==cls)g.className=cls}}}
+        if($('tgH').textContent!==h)$('tgH').textContent=h;const cls='tguide '+ph;if(g.className!==cls)g.className=cls}}
+    else{// ターン中：滑りすぎたときだけ知らせる
+      const dg=(me.drift||0)*57.3;if(dg>30){show=true;const mk=s<C.S+Math.PI*C.Rc+1?'1マーク':'2マーク';
+        $('tgM').textContent=mk;$('tgD').textContent=Math.round(dg)+'°';if($('tgH').textContent!=='滑りすぎ 舵を戻す')$('tgH').textContent='滑りすぎ 舵を戻す';if(g.className!=='tguide bad')g.className='tguide bad'}}}
   if(g.hidden===show)g.hidden=!show;
 }
 
@@ -891,7 +922,7 @@ function startRace(o){paused=false;$('pauseOv').hidden=true;$('tut').hidden=true
   R=initRace(pCourse,level,env);R.vIdx=o.vIdx;R.catchup=cuOn&&!o.net;
   {const useIt=o.net?(o.items??true):itemsOn;setupItems(R,useIt,o.net?['turbo','wind','grip','shield']:null);$('itemW').hidden=!useIt;if(G3.ok)syncItemMeshes()}R.seed=Math.floor(Math.random()*12);kyoReset();
   $('cond').innerHTML=condHTML(v,WX);
-  setTimeout(()=>{if(R&&state==='race')kyo(`${v.name}、${WX.sky}、${WX.dirName}${WX.ws?WX.ws+'メートル':''}、波高${WX.cm}センチ${WX.stab?'、安定板使用':''}`)},400);
+  voPrime();setTimeout(()=>{if(R&&state==='race')kyo(`${v.name}、${WX.sky}。${WX.dirName}${WX.ws?WX.ws+'メートル':''}、波高${WX.cm}センチ${WX.stab?'、安定板を使用しています':''}。`,{ex:.3,pri:0})},400);
   R.boats.forEach(b=>{b.trail=[];b.tAcc=0});
   const me=R.boats[pCourse];cam.x=me.x;cam.y=me.y;if(G3.ok){setPlayerLabel(pCourse);G3.chaseDir=me.h;G3.camPos.set(me.x-12,4.5,me.y);G3.camLook.set(me.x+9,1.2,me.y);parts.length=0}
   $('menu').hidden=true;$('result').hidden=true;$('hud').hidden=false;$('ctrl').hidden=false;$('gauge').hidden=false;$('tGuide').hidden=true;R.events=[];parts.length=0;
@@ -910,8 +941,9 @@ function loop(ts){
     while(acc>=h){
       netApply();
       const me=R.boats[pCourse];
-      if(keyHeld.up||keyHeld.down)setLv(input.lv+(keyHeld.up?1:-1)*1.4*h);
-      const thrNow=input.cut?0:input.lv;
+      if(thrMode==='fix'){if(keyHeld.up||keyHeld.down)setLv(input.lv+(keyHeld.up?1:-1)*1.4*h)}
+      else if(!gripTouch){const v=keyHeld.up?gripLv:0;if(input.lv!==v)setLv(v)}
+      const thrNow=effThr();
       const kd=(input.l?1:0)-(input.r?1:0);
       if(kd)keySteer=clamp(keySteer+kd*(Math.sign(keySteer)===-kd?6:(keyHeld.fine?0.45:1.4))*h,-1,1);else keySteer-=clamp(keySteer,-6*h,6*h);
       let want=steerDrag?steerTouch:keySteer;
@@ -948,7 +980,8 @@ function loop(ts){
           if(b.isPlayer){addShake(fell?.9:1.2);SND.splash(true);timeScale=.35}else if(dme<45){addShake(.5*(1-dme/45));SND.splash(false)}
           const wordE=fell?'OVERBOARD!':'CAPSIZED!';
           if(b.isPlayer){me.dq=true;showToast(`${wordE}<small>DISQUALIFIED</small>`,2.6,true);if(state==='race'){state='after';endTimer=2.8}}
-          else if(state==='race')showToast(`#${b.i+1} ${wordE}`,1.4,true)}}
+          else if(state==='race')showToast(`#${b.i+1} ${wordE}`,1.4,true);
+          if(state==='race'||b.isPlayer){kyo(pick([`あーっと！ ${b.i+1}号艇、${fell?'落水':'転覆'}！`,`${b.i+1}号艇、${fell?'落水':'転覆'}です！`]),{ex:3,pri:3});SND.crowd(1,3)}}}
       for(const b of R.boats)if(!b.cap&&b.u>6&&(b.drift||0)>.12&&Math.random()<Math.min(.9,b.drift*2.2))spray(b);
       if(state==='race'&&me.finish!==null){state='after';endTimer=3.8;const rk=rankOf(me);showToast(rk===1?'1ST!':`${rk}${['','ST','ND','RD'][rk]||'TH'}`,2.8);timeScale=.3;SND.fanfare(rk===1);if(rk===1)burst(me.x,me.y,60,10)}
       if(state==='race'&&!me.cap&&me.prog>0){
@@ -974,13 +1007,13 @@ function ranking(){
     if(a.finish!==null)return-1;if(b.finish!==null)return 1;return b.prog-a.prog});
 }
 function rankOf(b){return ranking().indexOf(b)+1}
-function predictST(me){const d=-me.prog;if(d<=0)return null;let u=Math.max(0,me.u),t=0,x=0;const thr=input.cut?0:input.lv;const tv=envVmax(me,R,me.h)*thr;const cx=thr>0||R.t>0?R.env.current.x:0;
+function predictST(me){const d=-me.prog;if(d<=0)return null;let u=Math.max(0,me.u),t=0,x=0;const thr=effThr();const tv=envVmax(me,R,me.h)*thr;const cx=thr>0||R.t>0?R.env.current.x:0;
   while(x<d&&t<14){if(u<tv)u+=(tv-u)*.55*.02;else u-=(u-tv)*.42*.02;x+=(u+cx)*.02;t+=.02}return x<d?null:R.t+t}
 function updateStartHelp(me){
   const el=$('stHelp');const show=state==='race'&&me.st===null&&!me.cap&&!paused;if(el.hidden===show)el.hidden=!show;if(!show)return;
   $('stDist').innerHTML=`${Math.max(0,Math.ceil(-me.prog))}<small style="font-size:12px;color:var(--muted)">m</small>`;
   const p=predictST(me),msg=$('stMsg');
-  if(p===null){$('stMark').style.left='100%';msg.className='stmsg late';msg.textContent=R.t<0?'スロットルを上げると予測が出る':'届かない。スロットルを上げて';return}
+  if(p===null){$('stMark').style.left='100%';msg.className='stmsg late';msg.textContent=R.t<0?(thrMode==='grip'?'レバーを握ると予測が出る':'スロットルを上げると予測が出る'):(thrMode==='grip'?'届かない。レバーを握って':'届かない。スロットルを上げて');return}
   $('stMark').style.left=clamp((p+.5)/1.5*100,0,100)+'%';
   const st=(v)=>v<0?`${Math.abs(v).toFixed(2)}秒早い`:v<1?'.'+String(Math.round(v*100)).padStart(2,'0'):v.toFixed(2);
   if(p<0){msg.className='stmsg bad';msg.textContent=`フライング（${st(p)}）スロットルを戻して`}
@@ -1066,6 +1099,7 @@ function syncVenueMenu(){
   document.querySelectorAll('[data-it]').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.it==='1')===itemsOn));
   document.querySelectorAll('[data-cu]').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.cu==='1')===cuOn));
   document.querySelectorAll('[data-vo]').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.vo==='1')===voiceOn));
+  if($('voiceRow'))$('voiceRow').hidden=!voiceOn;
 }
 function previewVenue(){const v=VENUES[venueIdx];setGeom(v.S,v.WALL);if(G3.ok){buildVenue();G3.venueId=v.id;applyLook(v,{sky:'晴れ',ws:2,wind:{x:2,y:0},cm:2,wave:.2})}}
 $('venues').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;venueIdx=+b.dataset.v;rec.venue=venueIdx;saveRec();syncVenueMenu();previewVenue()};
@@ -1073,25 +1107,55 @@ $('wxSeg').onclick=e=>{const b=e.target.closest('[data-wx]');if(!b)return;wxMode
 $('shkSeg').onclick=e=>{const b=e.target.closest('[data-shk]');if(!b)return;shakeMode=b.dataset.shk;rec.shake=shakeMode;saveRec();syncVenueMenu()};
 $('itSeg').onclick=e=>{const b=e.target.closest('[data-it]');if(!b)return;itemsOn=b.dataset.it==='1';rec.items=itemsOn?1:0;saveRec();syncVenueMenu()};
 $('cuSeg').onclick=e=>{const b=e.target.closest('[data-cu]');if(!b)return;cuOn=b.dataset.cu==='1';rec.cu=cuOn?1:0;saveRec();syncVenueMenu()};
-$('voiceSeg').onclick=e=>{const b=e.target.closest('[data-vo]');if(!b)return;voiceOn=b.dataset.vo==='1';rec.voice=voiceOn?1:0;saveRec();syncVenueMenu();if(!voiceOn)try{speechSynthesis.cancel()}catch(_){}};
+$('voiceSeg').onclick=e=>{const b=e.target.closest('[data-vo]');if(!b)return;voiceOn=b.dataset.vo==='1';rec.voice=voiceOn?1:0;saveRec();syncVenueMenu();if(!voiceOn)voStop();};
 
 /* ===== 決まり手と実況 ===== */
 const K={};
-function kyoReset(){Object.assign(K,{entry:null,r:{},l1:null,l2:null,startCalled:false,lap:1,won:false,kim:null})}
-function kyo(text){const el=$('kyo');el.textContent=text;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
-  if(voiceOn&&SND.on&&window.speechSynthesis&&window.SpeechSynthesisUtterance){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=1.25;u.pitch=1.05;speechSynthesis.speak(u)}catch(e){}}}
+// 同じ言い回しが続かないよう、候補から直前と違うものを選ぶ
+const _pk={};function pick(a){const k=a[0];let i=Math.floor(Math.random()*a.length);if(a.length>1&&_pk[k]===i)i=(i+1)%a.length;_pk[k]=i;return a[i]}
+function kyoReset(){Object.assign(K,{entry:null,r:{},l1:null,l2:null,startCalled:false,pre:false,a1:false,a2:false,fin2:false,lap:1,won:false,kim:null,lead:null,leadT:0,battleT:-99})}
+// 字幕を出して読み上げる。ex：興奮度 0〜3、pri：優先度（高いものは読み上げ中でも割り込む）
+function kyo(text,o){const el=$('kyo');el.textContent=text;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');say(text,o||{})}
+// ターンの型：先頭で回った艇が、進入時の前の艇より内を回ったか外を回ったか
+function turnType(w){
+  const ent=K.entry||[],idx=ent.indexOf(w.i);if(idx===0)return w.course===0?'逃げ':'先マイ';
+  if(idx<0||K.r[w.i]===undefined)return'';
+  let inn=false,out=false;for(const a of ent.slice(0,idx)){if(K.r[a]===undefined)continue;if(K.r[w.i]<K.r[a])inn=true;else out=true}
+  return inn&&out?'まくり差し':inn?'差し':'まくり';
+}
 function trackRace(){
-  const p1=C.S-C.START,p1x=p1+Math.PI*C.Rc,p2x=2*C.S+2*Math.PI*C.Rc-C.START,m0=p1+Math.PI*C.Rc*.35,m1=p1+Math.PI*C.Rc*.65;
-  const rk=ranking().filter(b=>!b.cap&&!b.flying&&!b.dq);if(!rk.length)return;const lead=rk[0];
-  if(!K.startCalled&&R.t>1.3){K.startCalled=true;const st=R.boats.filter(b=>b.st!==null&&!b.flying).sort((a,b)=>a.st-b.st);const fl=R.boats.filter(b=>b.flying).map(b=>b.i+1);
-    kyo(fl.length?`${fl.join('、')}号艇フライング！ 返還欠場です`:st.length?`スタートしました。トップスタートは${st[0].i+1}号艇、コンマ${String(Math.round(st[0].st*100)).padStart(2,'0')}`:'スタートしました')}
+  const p1=C.S-C.START,p1x=p1+Math.PI*C.Rc,p2=2*C.S+Math.PI*C.Rc-C.START,p2x=p2+Math.PI*C.Rc,m0=p1+Math.PI*C.Rc*.35,m1=p1+Math.PI*C.Rc*.65;
+  const rk=ranking().filter(b=>!b.cap&&!b.flying&&!b.dq);if(!rk.length)return;const lead=rk[0],sec=rk[1],n=lead.i+1;
+  // 待機行動
+  if(!K.pre&&R.t>-5.5&&R.t<-1.5){K.pre=true;kyo(pick(['さあ、大時計の針が回っています。','各艇、スタートへ向けて動き出しました。','まもなくスタートです。']),{ex:.6,pri:0})}
+  if(!K.startCalled&&R.t>1.2){K.startCalled=true;const st=R.boats.filter(b=>b.st!==null&&!b.flying).sort((a,b)=>a.st-b.st);const fl=R.boats.filter(b=>b.flying).map(b=>b.i+1);
+    if(fl.length){kyo(`あーっと、フライング！ ${fl.join('、')}号艇、フライングです！`,{ex:3,pri:3});SND.crowd(1,3)}
+    else if(st.length){const c=String(Math.round(st[0].st*100)).padStart(2,'0');
+      kyo(pick([`スタートしました！ トップスタートは${st[0].i+1}号艇、コンマ${c}！`,`きれいに揃ったスタート！ ${st[0].i+1}号艇がコンマ${c}で飛び出した！`,`スタート！ ${st[0].i+1}号艇、コンマ${c}の好スタート！`]),{ex:1.8,pri:2});SND.crowd(.6,2.5)}}
   if(!K.entry&&lead.prog>=p1-8)K.entry=rk.map(b=>b.i);
   for(const b of R.boats)if(K.r[b.i]===undefined&&b.prog>=m0&&b.prog<=m1)K.r[b.i]=Math.hypot(b.x-C.cxR,b.y-C.cy);
-  if(K.l1===null&&lead.prog>=p1x){K.l1=lead.i;kyo(`1周1マーク、${lead.i+1}号艇${lead.course===0?'逃げる！':'が先頭！'}${rk[1]?` ${rk[1].i+1}号艇が続く`:''}`)}
-  if(K.l2===null&&lead.prog>=p2x){K.l2=lead.i;kyo(`1周2マーク、${lead.i+1}号艇リード`)}
+  if(!K.a1&&lead.prog>=p1-45&&lead.prog<p1){K.a1=true;kyo(pick(['さあ、1マーク！','各艇、1マークへ！','注目の1マーク！']),{ex:2.2,pri:1})}
+  if(K.l1===null&&lead.prog>=p1x){K.l1=lead.i;K.lead=lead.i;K.leadT=R.t;const ty=turnType(lead),s2=sec?` 2番手は${sec.i+1}号艇！`:'';
+    const T={'逃げ':[`${n}号艇、しっかり逃げる！`,`${n}号艇、先マイ！ 逃げ態勢！`],
+      '先マイ':[`${n}号艇、先マイを決めた！`,`${n}号艇、先に回って先頭！`],
+      '差し':[`${n}号艇、差した！ 内から鋭く伸びる！`,`${n}号艇、ズバッと差し切った！`],
+      'まくり':[`${n}号艇、まくった！ 外から一気！`,`${n}号艇、豪快にまくった！`],
+      'まくり差し':[`${n}号艇、まくり差し！ 見事に突き抜けた！`,`${n}号艇、まくり差しが決まった！`]}[ty]||[`${n}号艇が先頭！`];
+    kyo(pick(T)+s2,{ex:ty==='逃げ'?2.2:2.8,pri:2});SND.crowd(ty==='逃げ'?.7:1,3)}
+  if(!K.a2&&K.l1!==null&&lead.prog>=p2-35&&lead.prog<p2){K.a2=true;if(sec&&lead.prog-sec.prog<6)kyo(`${n}号艇と${sec.i+1}号艇、並んで2マークへ！`,{ex:2.2,pri:1});else kyo(pick(['続いて2マーク。','2マークへ向かいます。']),{ex:1,pri:0})}
+  if(K.l2===null&&lead.prog>=p2x){K.l2=lead.i;kyo(sec&&lead.prog-sec.prog<5?`1周2マーク、${n}号艇わずかにリード！ ${sec.i+1}号艇が追う！`:pick([`1周2マーク、${n}号艇がリード。`,`2マークを回って、先頭は${n}号艇。`]),{ex:1.6,pri:1})}
+  // 先頭が入れ替わった
+  if(K.lead!==null&&lead.i!==K.lead&&R.t-K.leadT>2){K.lead=lead.i;K.leadT=R.t;kyo(pick([`${n}号艇、先頭に立った！`,`逆転！ ${n}号艇が先頭！`,`${n}号艇、ついに抜け出した！`]),{ex:3,pri:2});SND.crowd(1,3)}
+  // 直線での競り合い
+  if(sec&&K.l1!==null&&lead.finish===null&&lead.prog-sec.prog<3.2&&R.t-K.battleT>14&&!isArc(((lead.prog%C.L)+C.L)%C.L+C.START)){K.battleT=R.t;
+    kyo(pick([`${n}号艇と${sec.i+1}号艇、激しい競り合い！`,`並んでいる！ ${n}号艇と${sec.i+1}号艇！`,`${sec.i+1}号艇、${n}号艇に迫る！`]),{ex:2.4,pri:1})}
   const lap=Math.floor(Math.max(0,lead.prog)/C.L)+1;
-  if(lap>K.lap&&lap<=C.LAPS&&lead.finish===null){K.lap=lap;kyo(lap===C.LAPS?`最終周回、${lead.i+1}号艇先頭${rk[1]?`、${rk[1].i+1}号艇が追う`:''}`:`${lap}周目、${lead.i+1}号艇が先頭`)}
-  if(!K.won&&R.order.length){K.won=true;const w=R.boats[R.order[0]];K.kim=kimarite(w);kyo(`${w.i+1}号艇、${K.kim}で1着！`)}
+  if(lap>K.lap&&lap<=C.LAPS&&lead.finish===null){K.lap=lap;
+    if(lap===C.LAPS){kyo(`最終周回！ 先頭は${n}号艇${sec?`、${sec.i+1}号艇が追う`:''}！`,{ex:2.4,pri:2});SND.crowd(.8,3)}
+    else kyo(pick([`${lap}周目、${n}号艇が先頭。`,`${lap}周目に入ります。先頭は${n}号艇。`]),{ex:1.2,pri:1})}
+  if(!K.fin2&&lap===C.LAPS&&lead.prog>=C.L*(C.LAPS-1)+p2-30&&lead.prog<C.L*(C.LAPS-1)+p2){K.fin2=true;kyo(pick(['さあ、最後の2マーク！','いよいよ最後のターン！']),{ex:2.6,pri:1})}
+  if(!K.won&&R.order.length){K.won=true;const w=R.boats[R.order[0]];K.kim=kimarite(w);
+    kyo(pick([`${w.i+1}号艇、ゴールイーン！ 決まり手は${K.kim}！`,`${w.i+1}号艇、1着でゴール！ ${K.kim}で決めました！`]),{ex:3,pri:3});SND.crowd(1.2,4.5)}
 }
 function kimarite(w){
   const ldr=K.l2!==null?K.l2:K.l1;
@@ -1204,7 +1268,7 @@ function netSend(){
 }
 function netAllDone(){return R.boats.every(b=>!(b.isPlayer||b.netHuman)||b.finish!==null||b.cap||b.flying||b.dq)}
 function backToLobby(){NET.on=false;$('result').hidden=true;$('hud').hidden=true;$('ctrl').hidden=true;$('pauseOv').hidden=true;paused=false;state='lobby';
-  try{speechSynthesis.cancel()}catch(_){}SND.quiet();
+  voStop();SND.quiet();
   if(NET.r)NET.r.presence({s:'lobby',b:null,c:null,rid:null,ln:NET.lane});$('lobby').hidden=false;syncLobby()}
 async function netLeave(){NET.on=false;clearInterval(NET.hb);try{NET.unsub&&NET.unsub()}catch(e){}try{NET.r&&await NET.r.leave()}catch(e){}NET.r=null;NET.code=null;NET.cfg=null;syncLobby()}
 function openLobby(){$('menu').hidden=true;$('lobby').hidden=false;$('nick').value=netName;state='lobby';syncLobby()}
@@ -1216,6 +1280,46 @@ $('codeIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('joinBtn').click
 $('leaveBtn').onclick=async()=>{await netLeave();syncLobby()};
 $('raceBtn').onclick=()=>netHostStart();
 $('lnPick').onclick=e=>{const b=e.target.closest('[data-ln]');if(!b||!NET.r)return;NET.lane=+b.dataset.ln;pCourse=NET.lane;NET.r.presence({ln:NET.lane});syncLobby()};
+
+/* ===== 実況の声：端末にある日本語の声から一番自然なものを選び、場面の盛り上がりに合わせて速さ・高さ・強さを変えて読む ===== */
+const VO={list:[],sel:null,cur:null,q:[]};
+// 自然な声（ニューラル・高品質）を優先し、機械的な簡易音声は後回し
+const VO_RANK=[[/natural|neural|online/i,60],[/enhanced|premium|拡張|プレミアム|高品質/i,45],[/google/i,30],[/keita|otoya|ichiro|hattori|daichi|naoki|男性|male/i,12],[/nanami|kyoko|o-ren|haruka|ayumi|sayaka|mayu|shiori/i,6],[/compact|eloquence|espeak/i,-40]];
+function voScore(v){let s=v.localService?0:4;for(const[re,p]of VO_RANK)if(re.test(v.name))s+=p;return s}
+function loadVoices(){try{VO.list=speechSynthesis.getVoices().filter(v=>/^ja([-_]|$)/i.test(v.lang)).sort((a,b)=>voScore(b)-voScore(a))}catch(e){VO.list=[]}
+  VO.sel=VO.list.find(v=>v.name===rec.voiceName)||VO.list[0]||null;syncVoiceSel()}
+function syncVoiceSel(){const s=$('voiceSel');if(!s)return;
+  s.innerHTML=VO.list.length?VO.list.map((v,i)=>`<option value="${i}"${v===VO.sel?' selected':''}>${esc(v.name.replace(/^(Microsoft|Google)\s+/,''))}${i===0?'（おすすめ）':''}</option>`).join(''):'<option value="">標準の声</option>';
+  $('voiceRow').hidden=!voiceOn}
+$('voiceSel').onchange=e=>{const v=VO.list[+e.target.value];if(v){VO.sel=v;rec.voiceName=v.name;saveRec()}};
+$('voiceTest').onclick=()=>{SND.init();say('さあ1マーク！ 1号艇、しっかり逃げる！ 2番手は4号艇！',{ex:2.4,pri:3,force:true})};
+if(window.speechSynthesis){loadVoices();try{speechSynthesis.addEventListener('voiceschanged',loadVoices)}catch(e){speechSynthesis.onvoiceschanged=loadVoices}}
+// 読み間違えやすい言葉を、ひらがな・カタカナの読みに置き換える
+const NUMY={1:'いち',2:'に',3:'さん',4:'よん',5:'ご',6:'ろく',7:'なな',8:'はち',9:'きゅう'};
+const DIGY=['ゼロ','イチ','ニ','サン','ヨン','ゴ','ロク','ナナ','ハチ','キュウ'];
+function yomi(t){return t
+  .replace(/コンマ(\d)(\d)/g,(_,a,b)=>'コンマ'+DIGY[a]+DIGY[b])
+  .replace(/1周/g,'いっしゅう').replace(/(\d)周目/g,(_,a)=>NUMY[a]+'しゅうめ')
+  .replace(/(\d)マーク/g,(_,a)=>NUMY[a]+'マーク').replace(/(\d)号艇/g,(_,a)=>NUMY[a]+'ごうてい').replace(/(\d)番手/g,(_,a)=>NUMY[a]+'ばんて')
+  .replace(/1着/g,'いっちゃく').replace(/波高/g,'はこう').replace(/安定板/g,'あんていばん').replace(/大時計/g,'おおどけい').replace(/先マイ/g,'せんマイ')
+  .replace(/決まり手/g,'きまりて').replace(/最終周回/g,'さいしゅうしゅうかい').replace(/(\d+)センチ/g,'$1センチ')}
+function voStop(){VO.q.length=0;VO.cur=null;try{speechSynthesis.cancel()}catch(_){}}
+// iOS などは最初の読み上げをボタン操作の中で行わないと鳴らないため、空の発話で準備しておく
+function voPrime(){if(!voiceOn||!window.speechSynthesis||VO.primed)return;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);VO.primed=true}catch(e){}}
+function say(text,o){if(!(o.force||voiceOn&&SND.on)||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
+  const it={text,pri:o.pri??1,ex:o.ex??1,at:performance.now()};
+  // 読み上げ中なら、より大事な実況だけが割り込む。それ以外は順番待ち（古くなったら捨てる）
+  if(VO.cur&&speechSynthesis.speaking){if(it.pri>VO.cur.pri){voStop()}else{VO.q=VO.q.filter(x=>x.pri>=it.pri);if(VO.q.length<2)VO.q.push(it);return}}
+  voSpeak(it)}
+function voSpeak(it){
+  const parts=yomi(it.text).replace(/([！？。!?])\s*/g,'$1\n').split('\n').map(x=>x.trim()).filter(Boolean);VO.cur=it;
+  parts.forEach((p,k)=>{const u=new SpeechSynthesisUtterance(p);u.lang='ja-JP';if(VO.sel)u.voice=VO.sel;
+    // 叫びの部分（！）は速く高く、説明の部分は落ち着いて。毎回わずかに揺らして機械的な単調さを消す
+    const shout=/[！!]$/.test(p),e=clamp(it.ex+(shout?.35:-.25)+(k?.15:0),0,3.4);
+    u.rate=clamp(1+e*.1+(Math.random()-.5)*.06,.85,1.55);u.pitch=clamp(.94+e*.08+(Math.random()-.5)*.06,.6,1.5);u.volume=clamp(.78+e*.07,0,1);
+    if(k===parts.length-1)u.onend=u.onerror=()=>{if(VO.cur===it){VO.cur=null;voNext()}};
+    speechSynthesis.speak(u)})}
+function voNext(){const now=performance.now();while(VO.q.length){const it=VO.q.shift();if(now-it.at<3500){voSpeak(it);return}}}
 
 /* ===== 演出：カメラ・揺れ・スロー・実況・音 ===== */
 let camMode=rec.cam==='chase'?'chase':'fp',camRot=0,shake=0,timeScale=1;
@@ -1259,6 +1363,12 @@ const SND={on:rec.sound!==0,a:null,
     g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);src.connect(f);f.connect(g);g.connect(this.master);src.start(t,Math.random());src.stop(t+dur+.05)},
   hit(p){this.noise(.25+p*.35,.25+p*.3,500+p*900);this.blip(70,.25,'sine',.25*p+.1)},
   splash(big){this.noise(big?.6:.25,big?1.4:.7,big?2400:1600);if(big)this.blip(55,.6,'sine',.35)},
+  // 観客のどよめき：帯域を絞ったノイズに揺らぎをつける
+  crowd(level,dur){if(!this.ok())return;const a=this.a,t=this.t(),src=a.createBufferSource(),bp=a.createBiquadFilter(),lp=a.createBiquadFilter(),g=a.createGain();
+    src.buffer=this.noiseBuf;src.loop=true;bp.type='bandpass';bp.frequency.value=700+Math.random()*300;bp.Q.value=.45;lp.type='lowpass';lp.frequency.value=2400;
+    const pk=.06*level;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(pk,t+.45);g.gain.setValueAtTime(pk,t+dur*.45);g.gain.linearRampToValueAtTime(0,t+dur);
+    const lfo=a.createOscillator(),lg=a.createGain();lfo.frequency.value=2.5+Math.random()*2.5;lg.gain.value=pk*.4;lfo.connect(lg);lg.connect(g.gain);lfo.start(t);lfo.stop(t+dur);
+    src.connect(bp);bp.connect(lp);lp.connect(g);g.connect(this.master);src.start(t,Math.random());src.stop(t+dur+.1)},
   bell(){for(let k=0;k<3;k++){this.blip(1318,.9,'sine',.16,k*.32);this.blip(2637,.5,'sine',.05,k*.32)}},
   fanfare(win){const n=win?[523,659,784,1047,784,1047]:[523,659,784];n.forEach((f,k)=>{this.blip(f,.32,'square',.1,k*.13);this.blip(f/2,.32,'triangle',.08,k*.13)})},
 };
@@ -1281,6 +1391,8 @@ function init3D(){
   G3.hemi=new THREE.HemisphereLight(0xa8c2e8,0x10202c,.8);sc.add(G3.hemi);
   const sun=G3.sun=new THREE.DirectionalLight(0xffd7a8,1.0);sun.position.set(-160,110,260);sc.add(sun);
   G3.sunDir=sun.position.clone().normalize();
+  // 逆側からの弱い補助光：艇体のつやと立体感を出す
+  const fill=new THREE.DirectionalLight(0xa8c0ff,.4);fill.position.set(260,90,-220);sc.add(fill);
   makeSky();makeWater();buildVenue();G3.venueId=VENUES[venueIdx].id;makeBoats3D();makeWakes();makeParticles();makeRain();makeItems3D();
   G3.ok=true;resize3D();
 }
@@ -1296,11 +1408,15 @@ function makeSky(){
       float s=max(dot(vd,normalize(sun)),0.);c+=vec3(1.,.6,.35)*pow(s,40.)*.6+vec3(1.,.5,.3)*pow(s,6.)*.15;
       if(vd.y<0.)c=mix(hor*.5,vec3(.03,.06,.1),smoothstep(0.,-.2,vd.y));gl_FragColor=vec4(c,1.);}`});
   const sky=new THREE.Mesh(g,m);sky.position.set(100,0,0);G3.scene.add(sky);
-  const bm=new THREE.MeshLambertMaterial({color:0x121a2a,emissive:0x0a1222});
-  const win=new THREE.MeshBasicMaterial({color:0xffd58a});
+  // 遠景のビル：窓明かりをテクスチャで描き、建物ごとに明かりの並びを変える
+  const winTex=()=>{const c=document.createElement('canvas');c.width=64;c.height=128;const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,64,128);
+    for(let y=5;y<124;y+=9)for(let x=4;x<60;x+=8)if(Math.random()<.38){g.fillStyle=`rgba(255,${190+Math.random()*50|0},${120+Math.random()*70|0},${.45+Math.random()*.55})`;g.fillRect(x,y,4,5)}
+    const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t};
+  const bms=[0,1,2,3].map(k=>new THREE.MeshLambertMaterial({color:[0x141c2c,0x182234,0x10161f,0x1c2433][k],emissive:0xd8c8a0,emissiveMap:winTex()}));
+  const roofM=new THREE.MeshBasicMaterial({color:0xff3030});
   for(let k=0;k<70;k++){const a=k/70*Math.PI*2+Math.random()*.05,rad=520+Math.random()*160,w=20+Math.random()*40,h=12+Math.random()*60;
-    const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,w),bm);b.position.set(100+Math.cos(a)*rad,h/2-1,Math.sin(a)*rad);b.rotation.y=-a;G3.scene.add(b);
-    if(Math.random()<.7){const wl=new THREE.Mesh(new THREE.PlaneGeometry(w*.7,1.2),win);wl.position.set(0,h*(Math.random()*.4),w/2+.05);b.add(wl)}}
+    const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,w),bms[k%4]);b.position.set(100+Math.cos(a)*rad,h/2-1,Math.sin(a)*rad);b.rotation.y=-a;G3.scene.add(b);
+    if(h>45&&Math.random()<.6){const l=new THREE.Mesh(new THREE.SphereGeometry(.9,6,4),roofM);l.position.y=h/2+1;b.add(l)}}
 }
 
 function makeWater(){
@@ -1347,8 +1463,8 @@ function applyLook(v,w){
 }
 function makeCourse(){
   const s=G3.venue;
-  const orange=new THREE.MeshStandardMaterial({color:0xff6a10,emissive:0x5a1a00,roughness:.5});
-  const white=new THREE.MeshStandardMaterial({color:0xffffff,emissive:0x333333,roughness:.4});
+  const orange=new THREE.MeshPhysicalMaterial({color:0xff6a10,emissive:0x5a1a00,roughness:.35,clearcoat:.7});
+  const white=new THREE.MeshPhysicalMaterial({color:0xffffff,emissive:0x333333,roughness:.3,clearcoat:.7});
   for(const x of[C.cxL,C.cxR]){
     const g=new THREE.Group();g.position.set(x,0,C.cy);
     const body=new THREE.Mesh(new THREE.CylinderGeometry(C.MARK_R*.75,C.MARK_R*.85,3.2,24),orange);body.position.y=1.4;g.add(body);
@@ -1441,30 +1557,92 @@ function hullGeo(){
 function labelTex(i,me){const c=document.createElement('canvas');c.width=c.height=96;const g=c.getContext('2d');
   g.fillStyle=BOATC[i][0];g.fillRect(8,8,80,80);g.lineWidth=me?8:4;g.strokeStyle=me?'#f4c542':'rgba(0,0,0,.6)';g.strokeRect(8,8,80,80);
   g.fillStyle=BOATC[i][1];g.font='700 64px "Barlow Condensed",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(i+1,48,52);return new THREE.CanvasTexture(c)}
+// 艇の側面デカール：艇番の丸と色帯（左右で同じ向きに読めるよう2枚作る）
+function decalTex(i,flip){const c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');
+  if(flip){g.translate(512,0);g.scale(-1,1)}
+  const col=BOATC[i][0],ink=BOATC[i][1],edge=i===1?'#ffffff':'#101418';
+  g.fillStyle=col;g.fillRect(0,68,512,18);g.fillStyle='rgba(0,0,0,.28)';g.fillRect(0,86,512,4);
+  g.fillStyle='rgba(255,255,255,.0)';
+  g.save();if(flip){g.translate(512,0);g.scale(-1,1)}
+  const cx=flip?362:150;g.fillStyle=col;g.beginPath();g.arc(cx,64,36,0,7);g.fill();g.lineWidth=6;g.strokeStyle=edge;g.stroke();
+  g.fillStyle=ink;g.font='700 58px "Barlow Condensed",Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(i+1,cx,67);g.restore();
+  const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t}
+function bowTex(i){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+  g.fillStyle=BOATC[i][0];g.beginPath();g.arc(64,64,58,0,7);g.fill();g.lineWidth=8;g.strokeStyle=i===1?'#fff':'#101418';g.stroke();
+  g.fillStyle=BOATC[i][1];g.font='700 84px "Barlow Condensed",Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(i+1,64,70);
+  return new THREE.CanvasTexture(c)}
+let _blobTex=null;
+function blobTex(){if(_blobTex)return _blobTex;const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
+  const gr=g.createRadialGradient(32,32,2,32,32,32);gr.addColorStop(0,'rgba(0,0,0,.55)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return _blobTex=new THREE.CanvasTexture(c)}
 function makeBoats3D(){
-  const hg=hullGeo();const hullM=new THREE.MeshStandardMaterial({color:0xe8edf2,roughness:.35,metalness:.1});
-  const dark=new THREE.MeshStandardMaterial({color:0x1b2026,roughness:.6});const visor=new THREE.MeshStandardMaterial({color:0x0b0d12,roughness:.15,metalness:.6});
+  const hg=hullGeo();
+  // 艇体：白いFRPのつや（クリアコート）。周りの空が映り込む
+  const hullM=new THREE.MeshPhysicalMaterial({color:0xf2f5f8,roughness:.28,metalness:0,clearcoat:1,clearcoatRoughness:.12});
+  const bottomM=new THREE.MeshStandardMaterial({color:0x2a3138,roughness:.6});
+  const dark=new THREE.MeshStandardMaterial({color:0x1b2026,roughness:.55});
+  const metal=new THREE.MeshStandardMaterial({color:0xc9d1d8,roughness:.25,metalness:.9});
+  const motorM=new THREE.MeshPhysicalMaterial({color:0x2b3036,roughness:.35,clearcoat:.8,clearcoatRoughness:.2});
+  const visor=new THREE.MeshPhysicalMaterial({color:0x0b0d12,roughness:.05,metalness:.6,clearcoat:1});
+  const suitM=new THREE.MeshStandardMaterial({color:0x1d2633,roughness:.7});
+  const skinM=new THREE.MeshStandardMaterial({color:0x222831,roughness:.8});
+  const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d),add=(par,geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);par.add(m);return m};
+  // 甲板の形（艇体の輪郭を少し内側に）
+  const deckSh=new THREE.Shape();deckSh.moveTo(3.05,0);deckSh.quadraticCurveTo(1,-1.24,-2.82,-1.06);deckSh.lineTo(-2.82,1.06);deckSh.quadraticCurveTo(1,1.24,3.05,0);
+  const deckG=new THREE.ShapeGeometry(deckSh,16);deckG.rotateX(-Math.PI/2);
+  const noseSh=new THREE.Shape();noseSh.moveTo(3.05,0);noseSh.quadraticCurveTo(2.2,-.72,1.1,-.98);noseSh.lineTo(1.1,.98);noseSh.quadraticCurveTo(2.2,.72,3.05,0);
+  const noseG=new THREE.ShapeGeometry(noseSh,12);noseG.rotateX(-Math.PI/2);
   for(let i=0;i<6;i++){
-    const col=new THREE.MeshStandardMaterial({color:BCOL[i],roughness:.4,emissive:BCOL[i].clone().multiplyScalar(.08)});
+    const col=new THREE.MeshPhysicalMaterial({color:BCOL[i],roughness:.3,clearcoat:1,clearcoatRoughness:.15,emissive:BCOL[i].clone().multiplyScalar(.06)});
     const g=new THREE.Group();g.rotation.order='YXZ';g.scale.setScalar(VS);
-    const hull=new THREE.Mesh(hg,hullM);g.add(hull);
-    const stripe=new THREE.Mesh(new THREE.BoxGeometry(5.6,.12,2.36),col);stripe.position.set(-.1,.42,0);g.add(stripe);
-    const cowl=new THREE.Mesh(new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2),col);cowl.scale.set(1.7,.42,.85);cowl.position.set(1.0,.5,0);g.add(cowl);
-    const eng=new THREE.Mesh(new THREE.BoxGeometry(.7,1.1,.6),dark);eng.position.set(-3.05,.55,0);g.add(eng);
-    const cap=new THREE.Mesh(new THREE.BoxGeometry(.8,.35,.7),col);cap.position.set(-3.05,1.2,0);g.add(cap);
+    add(g,hg,hullM,0,0,0);
+    add(g,box(4.2,.14,1.3),bottomM,-.7,-.05,0);
+    add(g,deckG,hullM,0,.505,0);
+    add(g,noseG,col,0,.512,0);
+    // 艇首の番号
+    const bn=new THREE.Mesh(new THREE.CircleGeometry(.26,24),new THREE.MeshBasicMaterial({map:bowTex(i)}));bn.rotation.x=-Math.PI/2;bn.rotation.z=-Math.PI/2;bn.position.set(2.5,.52,0);g.add(bn);
+    // 前部カウリング（流線形のふくらみ）
+    const cowl=add(g,new THREE.SphereGeometry(1,28,14,0,Math.PI*2,0,Math.PI/2),hullM,.75,.5,0);cowl.scale.set(1.45,.34,.78);
+    const cstripe=add(g,new THREE.SphereGeometry(1.003,28,6,0,Math.PI*2,0,.32),col,.75,.5,0);cstripe.scale.set(1.45,.34,.78);
+    // 側面の色帯と艇番
+    for(const sd of[1,-1]){const dm=new THREE.Mesh(new THREE.PlaneGeometry(3.8,.8),new THREE.MeshBasicMaterial({map:decalTex(i,sd<0),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
+      dm.position.set(-.85,.3,sd*1.27);if(sd<0)dm.rotation.y=Math.PI;g.add(dm)}
+    // ガンネル（縁）
+    for(const sd of[1,-1]){add(g,box(4.4,.07,.08),metal,-.7,.52,sd*1.1)}
+    // 操縦席のくぼみ
+    add(g,box(1.7,.04,1.5),dark,-1.45,.52,0);
+    // 船外機：取付台・カウル・脚・プロペラ
+    add(g,box(.45,.35,.9),dark,-2.95,.62,0);
+    const mc=add(g,new THREE.SphereGeometry(1,20,14),motorM,-3.22,1.2,0);mc.scale.set(.5,.42,.36);
+    const mb=add(g,new THREE.SphereGeometry(1.01,20,6,0,Math.PI*2,Math.PI*.42,Math.PI*.12),col,-3.22,1.2,0);mb.scale.set(.5,.42,.36);
+    add(g,box(.62,.1,.5),metal,-3.2,.86,0);
+    add(g,box(.16,1.1,.12),motorM,-3.3,.25,0);
+    const prop=new THREE.Group();prop.position.set(-3.42,-.25,0);
+    add(prop,new THREE.CylinderGeometry(.07,.07,.22,10).rotateZ(Math.PI/2),metal,0,0,0);
+    for(let k=0;k<3;k++){const bl=new THREE.Mesh(new THREE.SphereGeometry(.2,10,6),metal);bl.scale.set(.12,1,.45);bl.position.set(0,Math.cos(k*2.09)*.18,Math.sin(k*2.09)*.18);bl.rotation.x=-k*2.09;prop.add(bl)}
+    g.add(prop);
+    // 選手：ひざをついた姿勢、勝負服は艇の色
     const driver=new THREE.Group();
-    const body=new THREE.Mesh(new THREE.BoxGeometry(.75,.8,.62),col);body.position.set(-1.35,.95,0);driver.add(body);
-    const helm=new THREE.Mesh(new THREE.SphereGeometry(.3,16,12),col);helm.position.set(-1.1,1.5,0);driver.add(helm);
-    const vz=new THREE.Mesh(new THREE.SphereGeometry(.31,16,8,-.9,1.8,1.1,.6),visor);vz.rotation.y=Math.PI/2;vz.position.copy(helm.position);driver.add(vz);
+    add(driver,box(.95,.26,.62),suitM,-1.62,.66,0);                       // ひざ・すね
+    const torso=add(driver,new THREE.CylinderGeometry(.27,.31,.78,14),col,-1.32,1.08,0);torso.rotation.z=-.5;
+    const vest=add(driver,new THREE.CylinderGeometry(.3,.33,.36,14),suitM,-1.36,1.0,0);vest.rotation.z=-.5;
+    for(const sd of[1,-1]){const arm=add(driver,new THREE.CylinderGeometry(.075,.085,.72,8),col,-.78,1.18,sd*.24);arm.rotation.z=-1.2;arm.rotation.x=sd*.18;
+      add(driver,new THREE.SphereGeometry(.09,8,6),skinM,-.42,1.04,sd*.2)}
+    const helm=add(driver,new THREE.SphereGeometry(.31,20,14),col,-1.05,1.58,0);
+    add(driver,new THREE.SphereGeometry(.315,20,6,0,Math.PI*2,Math.PI*.42,Math.PI*.12),hullM,-1.05,1.58,0);
+    const vz=new THREE.Mesh(new THREE.SphereGeometry(.322,18,8,-.95,1.9,1.15,.55),visor);vz.rotation.y=Math.PI/2;vz.position.copy(helm.position);driver.add(vz);
     g.add(driver);
-    const wheel=new THREE.Mesh(new THREE.TorusGeometry(.16,.026,8,24),dark);wheel.position.set(-.3,1.0,0);wheel.rotation.y=Math.PI/2;g.add(wheel);
-    const spk=new THREE.Mesh(new THREE.BoxGeometry(.3,.035,.03),dark);wheel.add(spk);const spk2=new THREE.Mesh(new THREE.BoxGeometry(.035,.16,.03),col);spk2.position.y=-.08;wheel.add(spk2);
+    const wheel=new THREE.Mesh(new THREE.TorusGeometry(.2,.03,8,24),dark);wheel.position.set(-.3,1.02,0);wheel.rotation.y=Math.PI/2;g.add(wheel);
+    add(g,box(.1,.5,.1),dark,-.25,.78,0).rotation.z=.3;
+    const spk=new THREE.Mesh(box(.38,.04,.03),dark);wheel.add(spk);const spk2=new THREE.Mesh(box(.04,.2,.03),col);spk2.position.y=-.1;wheel.add(spk2);
     const lab=new THREE.Sprite(new THREE.SpriteMaterial({map:labelTex(i,false),depthWrite:false,sizeAttenuation:false}));lab.scale.set(.042,.042,1);lab.position.set(0,3.4,0);
-    G3.scene.add(lab);G3.scene.add(g);g.visible=false;lab.visible=false;
-    const swim=new THREE.Group();const sh=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),col);sh.position.y=.1;swim.add(sh);
+    // 接地感を出す水面の影
+    const shG=new THREE.PlaneGeometry(6.4*VS,2.8*VS);shG.rotateX(-Math.PI/2);
+    const sh=new THREE.Mesh(shG,new THREE.MeshBasicMaterial({map:blobTex(),transparent:true,depthWrite:false}));sh.renderOrder=1;
+    G3.scene.add(sh);G3.scene.add(lab);G3.scene.add(g);g.visible=false;lab.visible=false;sh.visible=false;
+    const swim=new THREE.Group();add(swim,new THREE.SphereGeometry(.22,12,10),col,0,.1,0);
     const ring=new THREE.Mesh(new THREE.TorusGeometry(.35,.08,8,16),new THREE.MeshStandardMaterial({color:0xff7a1f,emissive:0x401000}));ring.rotation.x=Math.PI/2;swim.add(ring);
     swim.visible=false;G3.scene.add(swim);
-    G3.boats.push({g,driver,wheel,lab,swim,me:false,bob:Math.random()*10});
+    G3.boats.push({g,driver,wheel,prop,lab,swim,sh,me:false,bob:Math.random()*10});
   }
 }
 function setPlayerLabel(pi){G3.boats.forEach((o,i)=>{o.me=i===pi;o.lab.material.map=labelTex(i,o.me);o.lab.material.needsUpdate=true})}
@@ -1497,18 +1675,29 @@ function updateWakes(){
 
 /* --- アイテム・しぶき --- */
 const PMAX=1600;
-function itemTex(){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
-  const gr=g.createLinearGradient(0,0,128,128);gr.addColorStop(0,'#ffe58a');gr.addColorStop(1,'#f08a1f');g.fillStyle=gr;g.fillRect(0,0,128,128);
-  g.strokeStyle='#fff';g.lineWidth=10;g.strokeRect(5,5,118,118);g.fillStyle='#14243a';g.font='900 96px "Barlow Condensed",Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('?',64,70);return new THREE.CanvasTexture(c)}
-function makeItems3D(){G3.itemM=[];const geo=new THREE.BoxGeometry(1.6,1.6,1.6),mat=new THREE.MeshBasicMaterial({map:itemTex()});
-  for(let k=0;k<8;k++){const m=new THREE.Mesh(geo,mat);m.visible=false;const gl=glow(0xffc040,5,0);m.add(gl);G3.scene.add(m);G3.itemM.push(m)}
+// アイテムブイ：救命浮環（オレンジと白）の上に、金色の3枚翼プロペラが回る。ボートレースの整備部品をモチーフにした独自デザイン
+function makeItemBuoy(){
+  const g=new THREE.Group();
+  const orange=new THREE.MeshPhysicalMaterial({color:0xff6a10,roughness:.35,clearcoat:.8,emissive:0x4a1400});
+  const white=new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.35,clearcoat:.8,emissive:0x2a2a2a});
+  for(let k=0;k<6;k++){const t=new THREE.Mesh(new THREE.TorusGeometry(1.05,.26,12,10,Math.PI/3),k%2?white:orange);t.rotation.x=Math.PI/2;t.rotation.z=k*Math.PI/3;t.position.y=.12;g.add(t)}
+  const gold=new THREE.MeshPhysicalMaterial({color:0xf4c542,roughness:.18,metalness:.85,clearcoat:1,emissive:0x5a3c00});
+  const prop=new THREE.Group();prop.position.y=1.35;
+  prop.add(new THREE.Mesh(new THREE.CylinderGeometry(.16,.16,.4,16),gold));
+  for(let k=0;k<3;k++){const bl=new THREE.Mesh(new THREE.SphereGeometry(.5,14,8),gold);bl.scale.set(.85,.12,.42);bl.position.set(Math.cos(k*2.094)*.5,0,Math.sin(k*2.094)*.5);bl.rotation.y=-k*2.094;bl.rotation.x=.45;prop.add(bl)}
+  g.add(prop);g.userData.prop=prop;
+  const gl=glow(0xffc040,4.5,1.35);g.add(gl);
+  const halo=new THREE.Mesh(new THREE.RingGeometry(1.45,1.62,40).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xf4c542,transparent:true,opacity:.35,depthWrite:false,blending:THREE.AdditiveBlending}));halo.position.y=.04;g.add(halo);g.userData.halo=halo;
+  return g}
+function makeItems3D(){G3.itemM=[];
+  for(let k=0;k<8;k++){const m=makeItemBuoy();m.visible=false;G3.scene.add(m);G3.itemM.push(m)}
   G3.trapM=[];const tg=new THREE.TorusGeometry(1,.35,8,32);tg.rotateX(Math.PI/2);
   for(let k=0;k<6;k++){const m=new THREE.Mesh(tg,new THREE.MeshBasicMaterial({color:0xe8f6ff,transparent:true,opacity:.8,depthWrite:false}));m.visible=false;G3.scene.add(m);G3.trapM.push(m)}
   G3.shieldM=G3.boats.map(()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(3.4,24,16),new THREE.MeshBasicMaterial({color:0x6fe0ff,transparent:true,opacity:.18,depthWrite:false,blending:THREE.AdditiveBlending}));m.visible=false;G3.scene.add(m);return m});
   G3.gripM=G3.boats.map(()=>{const g=new THREE.RingGeometry(2.4,3.2,32);g.rotateX(-Math.PI/2);const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x3ccf86,transparent:true,opacity:.5,depthWrite:false,blending:THREE.AdditiveBlending}));m.visible=false;G3.scene.add(m);return m})}
 function syncItemMeshes(){if(G3.itemM)G3.itemM.forEach(m=>m.visible=false)}
 function updateItems3D(){if(!G3.itemM)return;const its=R&&R.itemsOn?R.items:[];
-  G3.itemM.forEach((m,k)=>{const it=its[k];m.visible=!!(it&&it.on);if(!m.visible)return;m.position.set(it.x,1.3+Math.sin(G3.t*2.5+k)*.25,it.y);m.rotation.set(G3.t*.7,G3.t*1.1,0)});
+  G3.itemM.forEach((m,k)=>{const it=its[k];m.visible=!!(it&&it.on);if(!m.visible)return;m.position.set(it.x,Math.sin(G3.t*2+k)*.08,it.y);m.rotation.y=G3.t*.4;const pr=m.userData.prop;pr.rotation.y=G3.t*4;pr.position.y=1.35+Math.sin(G3.t*2.5+k)*.18;m.userData.halo.material.opacity=.3+Math.sin(G3.t*4+k)*.15});
   const tr=R?R.traps:[];G3.trapM.forEach((m,k)=>{const t=tr[k];m.visible=!!t;if(!t)return;const age=R.t-t.t;m.position.set(t.x,.25+Math.sin(G3.t*6)*.1,t.y);const sc=2+Math.min(1,age*2)*1.6+Math.sin(G3.t*5)*.15;m.scale.set(sc,1+Math.sin(G3.t*7)*.3,sc);m.material.opacity=.85*(1-Math.max(0,age-7)/2)});
   G3.boats.forEach((o,i)=>{const b=R&&R.boats[i];const it=b&&b.it||{};const sh=G3.shieldM[i],gr=G3.gripM[i];
     sh.visible=!!(b&&it.shield>0&&!(o.me&&camMode==='fp'));if(sh.visible){sh.position.set(b.x,1,b.y);sh.material.opacity=.14+Math.sin(G3.t*8)*.05}
@@ -1583,7 +1772,9 @@ function placeBoats(dt){
     o.wheel.rotation.x=-b.steer*2.2;
     o.driver.visible=!(o.me&&camMode==='fp')&&!b.fell;
     const st=b.stand||0;o.driver.position.y=st*.32;o.driver.rotation.x=-Math.sign(b.steer||1)*st*.34;
-    o.lab.position.set(b.x,3.4,b.y)});
+    o.lab.position.set(b.x,3.4,b.y);
+    o.sh.visible=!b.cap;if(o.sh.visible){o.sh.position.set(b.x,.04,b.y);o.sh.rotation.y=-b.h;const k=1/(1+hz*1.5);o.sh.scale.set(k,1,k);o.sh.material.opacity=.9*k}
+    o.prop.rotation.x+=dt*(b.cap?0:6+b.thr*55)});
 }
 function updateCamera(dt){
   const cam=G3.cam;let fov=72;
