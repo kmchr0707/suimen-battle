@@ -1048,7 +1048,7 @@ function finishGame(){
   const rows=rk.map((b,k)=>{
     let t;if(b.cap)t=b.fell?'落水':'転覆';else if(b.flying||b.dq)t='失格';else if(b.finish!==null)t=k===0?fmtT(b.finish):'+'+(b.finish-rk[0].finish).toFixed(1);
     else{const rem=C.L*C.LAPS-b.prog;t='+'+(R.t+rem/Math.max(10,b.vmax*0.85)-(rk[0].finish||R.t)).toFixed(1)}
-    return `<div class="rrow${b.isPlayer?' me':''}"><span class="rk">${b.cap?(b.fell?'落':'転'):b.flying||b.dq?'F':k+1}</span><span class="bn b${b.i+1}">${b.i+1}</span><span>${b.isPlayer?'あなた':b.netName?esc(b.netName)+(b.left?'（退出）':''):CPUNAMES[(b.i+R.seed)%CPUNAMES.length]}</span><span class="t">ST ${stOf(b)}</span><span class="t">${t}</span></div>`}).join('');
+    return `<div class="rrow${b.isPlayer?' me':''}"><span class="rk">${b.cap?(b.fell?'落':'転'):b.flying||b.dq?'F':k+1}</span><span class="bn b${b.i+1}">${b.i+1}</span><span>${b.isPlayer?'あなた':b.netName?esc(b.netName)+(b.left?'（退出）':''):cpuName(b.i)}</span><span class="t">ST ${stOf(b)}</span><span class="t">${t}</span></div>`}).join('');
   const myRank=rk.indexOf(me)+1;const dq=me.flying||me.dq||me.cap;
   $('resRank').className='res-rank'+(dq?' dq':'');
   $('resRank').innerHTML=dq?(me.cap?(me.fell?'落水失格':'転覆失格'):'フライング失格'):`${myRank}<small>着</small>`;
@@ -1065,7 +1065,8 @@ function finishGame(){
   $('result').hidden=false;$('ctrl').hidden=true;$('stHelp').hidden=true;$('gauge').hidden=true;$('vig').style.opacity=0;
   $('againBtn').focus({preventScroll:true});
 }
-const CPUNAMES=['水城 航','潮田 蓮','汐見 拓海','舟越 陽斗','渚 恭平','浜風 大地','湊川 颯太','帆高 隼','瀬戸口 歩','岬野 凌','波佐見 魁','沖原 透'];
+// CPUは艇番と艇の色で呼ぶ（例：CPU 3号艇（赤））
+const BOATNM=['白','黒','赤','青','黄','緑'];const cpuName=i=>`CPU ${i+1}号艇（${BOATNM[i]}）`;
 
 /* ===== レース場・天候 ===== */
 const VENUES=[
