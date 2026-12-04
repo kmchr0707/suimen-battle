@@ -1,6 +1,14 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>水面バトル</title>
 <meta name="theme-color" content="#06121d">
+<meta name="description" content="一人称視点の3Dボートレースゲーム。6艇で3周、大時計に合わせてスタートを決めて1着を狙う。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="水面バトル">
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&family=Barlow+Condensed:wght@600;700&display=swap">
@@ -1667,5 +1675,8 @@ syncVenueMenu();
 if(!G3.ok){$('startBtn').disabled=true;$('startBtn').textContent='3D表示を開始できません';const l=$('lead');l.hidden=false;l.textContent='このブラウザでは3D表示（WebGL）が使えないか、描画ライブラリを読み込めませんでした。別のブラウザで開いてみてください。'}
 resize();syncMenu();R=null;requestAnimationFrame(loop);
 document.addEventListener('visibilitychange',()=>{last=performance.now()});
+// Web アプリ（PWA）：ホーム画面に追加でき、一度開けばオフラインでも遊べる。claude.ai の中など使えない環境では何もしない
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&window.top===window.self){
+  window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
 </script>
 </body></html>
