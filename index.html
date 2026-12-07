@@ -193,6 +193,8 @@ button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 .rrow{display:grid;grid-template-columns:26px 26px 1fr auto auto;gap:8px;align-items:center;font-size:14px}
 .rrow .rk{font:700 18px var(--f-num);color:var(--muted)}
 .rrow .t{font:600 15px var(--f-num);color:var(--muted);text-align:right}
+.rrow .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-feature-settings:"palt"}
+@media (max-width:359px){.rrow{grid-template-columns:18px 24px 1fr auto auto;gap:6px}.rrow .rk{font-size:16px}}
 .rrow.me{background:rgba(244,197,66,.12);border-radius:6px}
 .bn{width:24px;height:24px;border-radius:4px;display:grid;place-items:center;font:700 15px var(--f-num);border:1px solid rgba(255,255,255,.25)}
 .b1{background:#fff;color:#111}.b2{background:#151515;color:#fff}.b3{background:#e3262e;color:#fff}.b4{background:#1f5fd6;color:#fff}.b5{background:#f5d000;color:#111}.b6{background:#1a9b4b;color:#fff}
@@ -1048,7 +1050,7 @@ function finishGame(){
   const rows=rk.map((b,k)=>{
     let t;if(b.cap)t=b.fell?'落水':'転覆';else if(b.flying||b.dq)t='失格';else if(b.finish!==null)t=k===0?fmtT(b.finish):'+'+(b.finish-rk[0].finish).toFixed(1);
     else{const rem=C.L*C.LAPS-b.prog;t='+'+(R.t+rem/Math.max(10,b.vmax*0.85)-(rk[0].finish||R.t)).toFixed(1)}
-    return `<div class="rrow${b.isPlayer?' me':''}"><span class="rk">${b.cap?(b.fell?'落':'転'):b.flying||b.dq?'F':k+1}</span><span class="bn b${b.i+1}">${b.i+1}</span><span>${b.isPlayer?'あなた':b.netName?esc(b.netName)+(b.left?'（退出）':''):cpuName(b.i)}</span><span class="t">ST ${stOf(b)}</span><span class="t">${t}</span></div>`}).join('');
+    return `<div class="rrow${b.isPlayer?' me':''}"><span class="rk">${b.cap?(b.fell?'落':'転'):b.flying||b.dq?'F':k+1}</span><span class="bn b${b.i+1}">${b.i+1}</span><span class="nm">${b.isPlayer?'あなた':b.netName?esc(b.netName)+(b.left?'（退出）':''):cpuName(b.i)}</span><span class="t">ST ${stOf(b)}</span><span class="t">${t}</span></div>`}).join('');
   const myRank=rk.indexOf(me)+1;const dq=me.flying||me.dq||me.cap;
   $('resRank').className='res-rank'+(dq?' dq':'');
   $('resRank').innerHTML=dq?(me.cap?(me.fell?'落水失格':'転覆失格'):'フライング失格'):`${myRank}<small>着</small>`;
