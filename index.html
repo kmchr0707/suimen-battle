@@ -190,7 +190,11 @@ button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 .res-rank small{font-size:22px;color:var(--fg)}
 .res-rank.dq{color:var(--bad);font-size:40px}
 .rtab{display:flex;flex-direction:column;gap:5px}
-.rrow{display:grid;grid-template-columns:26px 26px 1fr auto auto;gap:8px;align-items:center;font-size:14px}
+.rrow{display:grid;grid-template-columns:26px 26px minmax(0,1fr) auto auto;gap:8px;align-items:center;font-size:14px}
+/* 全行で列をそろえる（ST・タイムの位置が行ごとにずれないように） */
+@supports (grid-template-columns:subgrid){.rtab{display:grid;grid-template-columns:minmax(18px,auto) 26px minmax(0,1fr) auto auto;column-gap:8px;row-gap:5px}.rrow{grid-column:1/-1;grid-template-columns:subgrid}}
+.rrow .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:360px){.rtab,.rrow{column-gap:6px}.rrow .nm{font-size:12px}.rrow .t{font-size:14px}.rrow .rk{font-size:16px}}
 .rrow .rk{font:700 18px var(--f-num);color:var(--muted)}
 .rrow .t{font:600 15px var(--f-num);color:var(--muted);text-align:right}
 .rrow.me{background:rgba(244,197,66,.12);border-radius:6px}
@@ -1048,7 +1052,7 @@ function finishGame(){
   const rows=rk.map((b,k)=>{
     let t;if(b.cap)t=b.fell?'落水':'転覆';else if(b.flying||b.dq)t='失格';else if(b.finish!==null)t=k===0?fmtT(b.finish):'+'+(b.finish-rk[0].finish).toFixed(1);
     else{const rem=C.L*C.LAPS-b.prog;t='+'+(R.t+rem/Math.max(10,b.vmax*0.85)-(rk[0].finish||R.t)).toFixed(1)}
-    return `<div class="rrow${b.isPlayer?' me':''}"><span class="rk">${b.cap?(b.fell?'落':'転'):b.flying||b.dq?'F':k+1}</span><span class="bn b${b.i+1}">${b.i+1}</span><span>${b.isPlayer?'あなた':b.netName?esc(b.netName)+(b.left?'（退出）':''):cpuName(b.i)}</span><span class="t">ST ${stOf(b)}</span><span class="t">${t}</span></div>`}).join('');
+    return `<div class="rrow${b.isPlayer?' me':''}"><span class="rk">${b.cap?(b.fell?'落':'転'):b.flying||b.dq?'F':k+1}</span><span class="bn b${b.i+1}">${b.i+1}</span>${(nm=>`<span class="nm" title="${nm}">${nm}</span>`)(b.isPlayer?'あなた':b.netName?esc(b.netName)+(b.left?'（退出）':''):cpuName(b.i))}<span class="t">ST ${stOf(b)}</span><span class="t">${t}</span></div>`}).join('');
   const myRank=rk.indexOf(me)+1;const dq=me.flying||me.dq||me.cap;
   $('resRank').className='res-rank'+(dq?' dq':'');
   $('resRank').innerHTML=dq?(me.cap?(me.fell?'落水失格':'転覆失格'):'フライング失格'):`${myRank}<small>着</small>`;
@@ -1065,8 +1069,8 @@ function finishGame(){
   $('result').hidden=false;$('ctrl').hidden=true;$('stHelp').hidden=true;$('gauge').hidden=true;$('vig').style.opacity=0;
   $('againBtn').focus({preventScroll:true});
 }
-// CPUは艇番と艇の色で呼ぶ（例：CPU 3号艇（赤））
-const BOATNM=['白','黒','赤','青','黄','緑'];const cpuName=i=>`CPU ${i+1}号艇（${BOATNM[i]}）`;
+// CPUは艇番と艇の色で呼ぶ（例：CPU 3号艇(赤)）。結果表で幅を取らないよう括弧は半角
+const BOATNM=['白','黒','赤','青','黄','緑'];const cpuName=i=>`CPU ${i+1}号艇(${BOATNM[i]})`;
 
 /* ===== レース場・天候 ===== */
 const VENUES=[
